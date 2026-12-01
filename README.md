@@ -11,7 +11,7 @@
 
 </div>
 
-> **兼容版本**：本版面向 `dsh@0.2.1-rc.5`（bundle 内含的 agent-loop fork 已对齐该版本）。
+> **兼容版本**：本版面向 `dsh@0.2.2-rc.5`（bundle 内含的 agent-loop fork 已对齐该版本）。
 > 装在其他 dsh 版本上会在启动时因模块导出不匹配而**静默失效**（agent 会话起不来但不报错），
 > 请确认 `dsh --version` 后再安装。
 

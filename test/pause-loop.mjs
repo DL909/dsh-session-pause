@@ -17,6 +17,11 @@ import { AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { ToolRuntime, defineTool } from "@deepseek-ai/dsh-tools";
+// 0.2.2 split tool EXECUTION out of dsh-tools into selectable executor
+// plugins. Without one mounted, every tool call fails with "The selected
+// tool executor is unavailable" and the pause scenarios hang waiting for
+// a tool that never runs.
+import * as NativeToolExecutor from "@deepseek-ai/dsh-tool-executor-native";
 import { CommandRuntime } from "@deepseek-ai/dsh-commands";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { AgentLoop } from "../lib/agent-loop.js";
@@ -146,7 +151,7 @@ async function composeRoot(script, toolStarted, extraPlugins = []) {
 	// 0.2.1-rc.5: AgentLoop also injects `sessionProjections` (it registers its
 	// own turnBoundary + inbox units there). Omitting it leaves the AgentLoop
 	// fiber stuck at state 0, so the wait loop below would spin forever.
-	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
+	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolExecutor, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
 	for (const plugin of extraPlugins) fibers.push(root.plugin(plugin));
 	fibers.push(root.plugin(AgentLoop, { agents: [] }));
 	// cordis v4 mounts plugin fibers asynchronously; wait for all of them.

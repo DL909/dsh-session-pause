@@ -27,6 +27,8 @@ import { AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { LlmRuntime } from "@deepseek-ai/dsh-llm";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { ToolRuntime } from "@deepseek-ai/dsh-tools";
+// 0.2.2 requires a mounted tool executor for the loop to execute tools.
+import * as NativeToolExecutor from "@deepseek-ai/dsh-tool-executor-native";
 // 0.2.1-rc.5: AgentLoop additionally injects `sessionProjections` (it
 // registers its own turnBoundary + inbox units against that registry).
 // Without this plugin the AgentLoop fiber stays at state 0 forever.
@@ -80,7 +82,7 @@ assert(unresolved.length === 0, `every import is covered by devDependencies or t
 async function runtimeProbe() {
 	const root = new Context();
 	const fibers = [];
-	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
+	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolExecutor, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
 	fibers.push(root.plugin(AgentLoop, { agents: [] }));
 	for (;;) {
 		if (fibers.every((fiber) => fiber.state === 2)) break;

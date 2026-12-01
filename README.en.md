@@ -11,7 +11,7 @@
 
 </div>
 
-> **Compatibility**: this version targets `dsh@0.2.1-rc.5` (the bundled agent-loop fork is
+> **Compatibility**: this version targets `dsh@0.2.2-rc.5` (the bundled agent-loop fork is
 > aligned to that release). On any other dsh version it fails **silently** at startup —
 > module exports no longer match, so agent sessions stop working without an error.
 > Check `dsh --version` before installing.

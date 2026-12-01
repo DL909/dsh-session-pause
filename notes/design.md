@@ -26,6 +26,14 @@ agent-presets: refusing to compose an unscoped context; the scope key is what jo
 - fork 新增 import 前先确认目标包在部署依赖闭包内（能解析即证明在闭包内；否则 boot 时以明确模块解析错误失败，属于期望的 fail-loud 行为）。
 - `test/dependency-contract.mjs` 静态断言 `dependencies` 为空并扫描 `lib/*.js` 的全部 import 都落在 devDependencies（或客户端模块表 `react`），运行时断言部署 `scopeOf` 能读到 fork 创建的 agent scope key——两重防回归。
 
+## 0.2.2-rc.5 的两个架构变更（升级时踩到）
+
+1. **工具执行被拆成独立 executor 插件**。0.2.2 起 `dsh-tools` 只保留注册表与调度，真正执行工具的是可插拔的 executor（`@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`）。没有挂载 executor 的组合里，任何工具调用都会失败并返回 *"The selected tool executor is unavailable."*，而且**表现为超时而非报错**——因为测试里 `await toolStarted.promise` 永远等不到工具真的跑起来。
+   连带后果：`TOOL_RUNTIME_SCHEDULER` 与 `TOOL_ABORTED_BEFORE_DISPATCH` 从 `dsh-tools` 导出中消失，`executeToolCalls()` 整个模块也从 agent-loop 移出（改走 `ctx.tools.execute()`）。fork 必须整体对齐新上游，只补导出名是不够的。
+2. **Agent 构造函数签名扩张**。新增 `projections`（`modelSelection` / `inbox` 两个 reader 句柄）、`lastTurn`（由 `ctx.agents.turnBoundaryOf(session)` 提供）、`lifetimeSignal` 三个参数。因此 `wakeDriver()` 多了 `lifetimeSignal.aborted` 前置守卫，`cancel()` 被重写成 `try/finally`。PAUSE 块必须按新结构重新定位，不能照搬旧代码。
+
+配套的搬运规则没变：以新版 `lib/index.js` 整份为底本，重贴 PAUSE 块，用 `scripts/verify-fork.sh` 卡住漂移。
+
 ## 暂停语义（fork 内部）
 
 - **持久 latch**：`pauseRequested`/`pauseDone` 是 agent 级字段（不是运行相位上的临时标志）。`pause()` 幂等置位并返回 promise（idle 时也允许，等待下一次运行）；`pauseCancel()` 清位并以 `{paused:false, cancelled:true}` 结算。
