@@ -5,8 +5,8 @@
 #   ./scripts/verify-fork.sh <path-to-upstream-lib-index.js>
 #
 # Get the exact upstream base the fork is built on:
-#   npm pack @deepseek-ai/dsh-agent-loop@0.2.1-rc.5
-#   tar xzf deepseek-ai-dsh-agent-loop-0.2.1-rc.5.tgz
+#   npm pack @deepseek-ai/dsh-agent-loop@0.3.0-rc.2
+#   tar xzf deepseek-ai-dsh-agent-loop-0.3.0-rc.2.tgz
 #   ./scripts/verify-fork.sh package/lib/index.js
 #
 # Why this exists: the fork is a full copy of upstream's lib/index.js plus the

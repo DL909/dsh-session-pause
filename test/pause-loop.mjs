@@ -12,16 +12,17 @@
 //
 // Run:  node test/pause-loop.mjs   (from the package root)
 import { Context } from "@deepseek-ai/cordis";
-import { SessionStore, SessionPreparation } from "@deepseek-ai/dsh-session";
+import { SessionStore } from "@deepseek-ai/dsh-session-store";
+import { PersistedSessionDataService } from "@deepseek-ai/dsh-session-data-persisted";
 import { AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { ToolRuntime, defineTool } from "@deepseek-ai/dsh-tools";
-// 0.2.2 split tool EXECUTION out of dsh-tools into selectable executor
-// plugins. Without one mounted, every tool call fails with "The selected
-// tool executor is unavailable" and the pause scenarios hang waiting for
-// a tool that never runs.
-import * as NativeToolExecutor from "@deepseek-ai/dsh-tool-executor-native";
+// 0.3.0 moves tool execution into root tool registries. Without a native root
+// mounted, ctx.tools resolves no root and every tool call fails before a step
+// can complete (the pause scenarios wait forever for a tool that never runs).
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
+import * as JsonlSessionPersistence from "@deepseek-ai/dsh-session-persistence-jsonl";
 import { CommandRuntime } from "@deepseek-ai/dsh-commands";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { AgentLoop } from "../lib/agent-loop.js";
@@ -30,6 +31,9 @@ import { apply as sessionPauseApply } from "../lib/index.js";
 // agent as drivable, so the plugin disarms the goal around the pause.
 import GoalService from "@deepseek-ai/dsh-goal";
 import * as GoalRoundDriver from "@deepseek-ai/dsh-goal-round-driver";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const CWD = process.cwd();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,15 +149,16 @@ function slowTextScript(pieces, pieceDelayMs) {
 }
 
 /** Build one isolated composition with the fork as the agent factory. */
-async function composeRoot(script, toolStarted, extraPlugins = []) {
+async function composeRoot(script, toolStarted, extraPlugins = [], storageRoot) {
 	const root = new Context();
 	const fibers = [];
-	// 0.2.1-rc.5: AgentLoop also injects `sessionProjections` (it registers its
-	// own turnBoundary + inbox units there). Omitting it leaves the AgentLoop
-	// fiber stuck at state 0, so the wait loop below would spin forever.
-	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolExecutor, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
+	// 0.3.0: AgentLoop injects `sessionData` and `sessionProjections`; the data
+	// service must be mounted before the projection registry, and a native root
+	// registry must be mounted for tool calls to dispatch.
+	if (storageRoot !== void 0) fibers.push(root.plugin(JsonlSessionPersistence, { root: storageRoot }));
+	for (const plugin of [SessionStore, PersistedSessionDataService, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolRegistry, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
 	for (const plugin of extraPlugins) fibers.push(root.plugin(plugin));
-	fibers.push(root.plugin(AgentLoop, { agents: [] }));
+	fibers.push(root.plugin(AgentLoop, {}));
 	// cordis v4 mounts plugin fibers asynchronously; wait for all of them.
 	const mountDeadline = Date.now() + 15000;
 	for (;;) {
@@ -209,6 +214,10 @@ async function scenarioA() {
 	assert(agent.status === "running", "agent still running while the pause drains");
 	const outcome = await pausePromise;
 	assert(outcome.paused === true, "pause settles {paused:true} after the tool drain");
+	// This composition mounts no persistence backend, so `sessions.flush()` has
+	// no listener to acknowledge the write: the fork must report that, not claim
+	// a durability it never got.
+	assert(outcome.persisted === false, "with no persistence backend the pause reports persisted:false");
 	assert(agent.paused === true, "agent status is paused");
 	assert(lastTurnEnd(agent.session)?.reason?.kind === "paused", 'durable turn/end reason is "paused"');
 	assert(agent.session.snapshotEvents().some((e) => e.type === "tool/result"), "tool result committed before pause");
@@ -250,39 +259,24 @@ async function scenarioB() {
 async function scenarioC() {
 	console.log("\n[C] restart: restore a paused session and resume it");
 	const toolStarted = Promise.withResolvers();
-	const first = await composeRoot({ 1: toolCallScript({ delayMs: 200 }) }, toolStarted);
+	// 0.3.0: sessions are stored through ctx.sessionData backed by a real
+	// persistence provider. A shared JSONL root lets the second composition
+	// reopen exactly the durable log the first one paused.
+	const storageRoot = mkdtempSync(join(tmpdir(), "pause-test-c-"));
+	const first = await composeRoot({ 1: toolCallScript({ delayMs: 200 }) }, toolStarted, [], storageRoot);
 	const firstAgent = await first.root.agentLoop.create("pause-test-c", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
 	firstAgent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise;
 	const outcome = await firstAgent.pause();
 	assert(outcome.paused === true, "pre-restart pause completed");
-	const seedEvents = structuredClone(firstAgent.session.snapshotEvents());
-	const seedHeader = structuredClone(firstAgent.session.header);
+	// This composition mounts the JSONL backend, so the flush listener answers:
+	// the pause marker is in the stored log before the promise settles.
+	assert(outcome.persisted === true, "with a persistence backend the pause reports persisted:true");
 	await teardown(first); // simulates the process going away
 
 	// A fresh process composition resumes the same durable session.
-	const second = await composeRoot({ 1: textScript("restart-continuation") }, Promise.withResolvers());
-	// 0.2.1-rc.5's resumeWith() drives a persistence HANDLE, not a
-	// prepare()-style factory: it calls persistence.open(id, "write", {signal})
-	// and then reads handle.read(0, undefined, ...) / handle.append(...) plus
-	// handle.header and handle.inheritedEventCount.
-	const persistence = {
-		async open(id) {
-			let events = structuredClone(seedEvents);
-			return {
-				header: seedHeader,
-				inheritedEventCount: 0,
-				async read(from = 0, to) {
-					return { events: events.slice(from, to ?? events.length), eventState: void 0 };
-				},
-				async append(appended) {
-					events = [...events, ...appended];
-				},
-				async close() {}
-			};
-		}
-	};
-	const published = await second.root.agentLoop.resumeWith(second.root, persistence, {
+	const second = await composeRoot({ 1: textScript("restart-continuation") }, Promise.withResolvers(), [], storageRoot);
+	const published = await second.root.agentLoop.resume(second.root, {
 		resumeSessionId: "pause-test-c",
 		agentOptions: { provider: "scripted", model: "scripted-1" }
 	});
@@ -403,6 +397,9 @@ async function scenarioE() {
 	const resumeRun = await root.commands.execute(agent, "/resume", [], signal);
 	assert(resumeRun?.result?.kind === "success", "the /resume command executes successfully");
 	assert(await waitForStatus(agent, "idle"), "the agent returns to idle after /resume");
+	// The resume ran inside a clearing initiator boundary, so nothing lingers
+	// from it: no initiator is inherited outside a driver boundary.
+	assert(root.agents.currentInitiator() === void 0, "the resume leaves no inherited initiator behind");
 	assert(root.sessionProjections.snapshot(agent.session).values.pause?.paused === false, "the pause projection clears after the resumed turn");
 	const idlePause = await root.commands.execute(agent, "/pause", [], signal);
 	assert(idlePause?.result?.kind === "success", "/pause while idle arms the latch for the next run");

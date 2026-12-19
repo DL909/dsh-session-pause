@@ -26,11 +26,11 @@ agent-presets: refusing to compose an unscoped context; the scope key is what jo
 - fork 新增 import 前先确认目标包在部署依赖闭包内（能解析即证明在闭包内；否则 boot 时以明确模块解析错误失败，属于期望的 fail-loud 行为）。
 - `test/dependency-contract.mjs` 静态断言 `dependencies` 为空并扫描 `lib/*.js` 的全部 import 都落在 devDependencies（或客户端模块表 `react`），运行时断言部署 `scopeOf` 能读到 fork 创建的 agent scope key——两重防回归。
 
-## 0.2.2-rc.5 的两个架构变更（升级时踩到）
+## 0.3.0-rc.2 的架构变更（升级时踩到）
 
-1. **工具执行被拆成独立 executor 插件**。0.2.2 起 `dsh-tools` 只保留注册表与调度，真正执行工具的是可插拔的 executor（`@deepseek-ai/dsh-tool-executor-native` 或 `-ptc`）。没有挂载 executor 的组合里，任何工具调用都会失败并返回 *"The selected tool executor is unavailable."*，而且**表现为超时而非报错**——因为测试里 `await toolStarted.promise` 永远等不到工具真的跑起来。
-   连带后果：`TOOL_RUNTIME_SCHEDULER` 与 `TOOL_ABORTED_BEFORE_DISPATCH` 从 `dsh-tools` 导出中消失，`executeToolCalls()` 整个模块也从 agent-loop 移出（改走 `ctx.tools.execute()`）。fork 必须整体对齐新上游，只补导出名是不够的。
-2. **Agent 构造函数签名扩张**。新增 `projections`（`modelSelection` / `inbox` 两个 reader 句柄）、`lastTurn`（由 `ctx.agents.turnBoundaryOf(session)` 提供）、`lifetimeSignal` 三个参数。因此 `wakeDriver()` 多了 `lifetimeSignal.aborted` 前置守卫，`cancel()` 被重写成 `try/finally`。PAUSE 块必须按新结构重新定位，不能照搬旧代码。
+1. **工具执行器升级为根工具注册表**。0.3.0 起 `@deepseek-ai/dsh-tool-executor-native` 改名为 `@deepseek-ai/dsh-tool-registry-native`（插件名 `native-tool-registry`，`ctx.tools.setRoot(new NativeToolRegistry())`）。没有挂载根注册表的组合里，`ctx.tools` 查询会抛 `TOOL_REGISTRY_UNAVAILABLE`，工具调用无法运行；测试里表现为等待 `toolStarted` 超时。`ToolStep` 取代旧的 `ResolvedToolSet`，`ctx.tools.execute()` 的 `toolSet` 参数变为 `toolStep`。
+2. **声明式 agent 配置移除，Session 数据层重构**。`AgentLoop` 不再接受 `config.agents`（空数组 `agents: []` 也得删除）；`ctx.sessions` 改由 `@deepseek-ai/dsh-session-store` 提供，Session 数据经 `ctx.sessionData`（`@deepseek-ai/dsh-session-data-persisted`）创建/打开，`Session` 构造只走 `ctx.sessions.prepare(data, { mode })`；`SessionPreparation`/`canonicalHeader`/`headerEquals` 改从 `dsh-session-store` 导入。fork 中新增的 `resume()` 直接沿用上游新的 `resumeWith(ownerCtx, options)` 路径，不再传入 persistence 句柄。
+3. **Agent 构造函数签名扩张**（延续 0.2.2-rc.5）。`projections`（`modelSelection` / `inbox` 两个 reader 句柄）、`lastTurn`（由 `ctx.agents.turnBoundaryOf(session)` 提供）、`lifetimeSignal` 三个参数。因此 `wakeDriver()` 多了 `lifetimeSignal.aborted` 前置守卫，`cancel()` 被重写成 `try/finally`。PAUSE 块必须按新结构重新定位，不能照搬旧代码。
 
 配套的搬运规则没变：以新版 `lib/index.js` 整份为底本，重贴 PAUSE 块，用 `scripts/verify-fork.sh` 卡住漂移。
 
@@ -63,9 +63,9 @@ agent-presets: refusing to compose an unscoped context; the scope key is what jo
 
 ## UI 定位（零 DSH 改动）
 
-- 注册槽位 `conversation.input.right`（插件自治），再用插件自有 CSS 把按钮绝对定位到**发送/停止主按钮正左侧**：composer 卡片是 `position:relative`，`right:calc(34px + 12px + 8px)` 把按钮放到主按钮左邻、间隔 12px；`top:auto` 令其保持 trailing 行的静态垂直位置（abs 定位 + top:auto 的静态位置规则）。
-- 为什么不在发送按钮右边：卡片右侧安全区仅 `--dsh-composer-side-clearance:16px`，任何 34px 按钮放右边必然伸出卡片造成横向溢出。
-- 代价：定位依赖上游 4 个 CSS 常量（按钮 34、gap 12、行右内边距 8、卡片 border 1），集中在插件内 `PAUSE_RIGHT_OFFSET` 单点可调；上游 UI 改版需目视复核一次。
+- 注册槽位 `conversation.input.right`（插件自治），再用插件自有 CSS 把按钮绝对定位到**发送/停止主按钮正左侧**：composer 卡片是 `position:relative`，`right:calc(32px + 12px + 8px)` 把按钮放到主按钮左邻、间隔 12px；`top:auto` 令其保持 trailing 行的静态垂直位置（abs 定位 + top:auto 的静态位置规则）。
+- 为什么不在发送按钮右边：卡片右侧安全区仅 `--dsh-composer-side-clearance:16px`，任何 32px 按钮放右边必然伸出卡片造成横向溢出。
+- 代价：定位依赖上游 4 个 CSS 常量（按钮 32、gap 12、行右内边距 8、卡片 border 1），集中在插件内 `PAUSE_RIGHT_OFFSET` 单点可调；上游 UI 改版需目视复核一次。
 
 ## 取消交互
 

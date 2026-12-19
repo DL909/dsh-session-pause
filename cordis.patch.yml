@@ -25,9 +25,8 @@
 - insert:
     - id: agent-loop-pause
       name: 'dsh-session-pause/agent-loop'
-      config:
-        # Same defaults as the base row; web sessions are created on demand.
-        agents: []
+      # 0.3.0-rc.2: the declarative `agents` config is deprecated and ignored;
+      # the fork now creates/resumes through ctx.agents and needs no config.
 
     # Dual-face row: the host half registers the global /pause and /resume
     # commands plus the `pause` session projection; the client half (dsh.client

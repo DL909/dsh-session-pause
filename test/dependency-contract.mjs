@@ -22,16 +22,15 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Context } from "@deepseek-ai/cordis";
-import { SessionStore } from "@deepseek-ai/dsh-session";
+import { SessionStore } from "@deepseek-ai/dsh-session-store";
+import { PersistedSessionDataService } from "@deepseek-ai/dsh-session-data-persisted";
 import { AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { LlmRuntime } from "@deepseek-ai/dsh-llm";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { ToolRuntime } from "@deepseek-ai/dsh-tools";
-// 0.2.2 requires a mounted tool executor for the loop to execute tools.
-import * as NativeToolExecutor from "@deepseek-ai/dsh-tool-executor-native";
-// 0.2.1-rc.5: AgentLoop additionally injects `sessionProjections` (it
-// registers its own turnBoundary + inbox units against that registry).
-// Without this plugin the AgentLoop fiber stays at state 0 forever.
+// 0.3.0: tool execution moved into root tool registries, and the loop now
+// injects `sessionData` alongside `sessionProjections`.
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { scopeOf } from "@deepseek-ai/dsh-scope";
 import { AgentLoop } from "../lib/agent-loop.js";
@@ -72,9 +71,16 @@ for (const file of ["lib/agent-loop.js", "lib/index.js", "lib/client.js"]) {
 	}
 }
 let unresolved = [];
+// Package subpaths (`@scope/pkg/pipeline`) resolve through the same installed
+// package; the manifest only names the package itself.
+const packageNameOf = (specifier) => {
+	const parts = specifier.split("/");
+	return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+};
 for (const { file, specifier } of specifiers) {
 	if (specifier.startsWith(".") || specifier.startsWith("cordis:") || nodeBuiltins.has(specifier)) continue;
-	if (!devDeps.has(specifier) && !clientModuleTable.has(specifier)) unresolved.push(`${file}: ${specifier}`);
+	const name = packageNameOf(specifier);
+	if (!devDeps.has(name) && !clientModuleTable.has(name)) unresolved.push(`${file}: ${specifier}`);
 }
 assert(unresolved.length === 0, `every import is covered by devDependencies or the client module table${unresolved.length ? ` — UNRESOLVED: ${unresolved.join(", ")}` : ""}`);
 
@@ -82,8 +88,8 @@ assert(unresolved.length === 0, `every import is covered by devDependencies or t
 async function runtimeProbe() {
 	const root = new Context();
 	const fibers = [];
-	for (const plugin of [SessionStore, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolExecutor, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
-	fibers.push(root.plugin(AgentLoop, { agents: [] }));
+	for (const plugin of [SessionStore, PersistedSessionDataService, AgentRegistry, LlmRuntime, SystemPrompt, ToolRuntime, NativeToolRegistry, SessionProjectionRegistry]) fibers.push(root.plugin(plugin));
+	fibers.push(root.plugin(AgentLoop, {}));
 	for (;;) {
 		if (fibers.every((fiber) => fiber.state === 2)) break;
 		if (fibers.some((fiber) => fiber.state >= 4)) throw new Error(`composition failed: fiber state ${fibers.map((fiber) => fiber.state).join(",")}`);
