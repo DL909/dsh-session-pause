@@ -95,12 +95,17 @@ async function runtimeProbe() {
 		if (fibers.some((fiber) => fiber.state >= 4)) throw new Error(`composition failed: fiber state ${fibers.map((fiber) => fiber.state).join(",")}`);
 		await sleep(5);
 	}
-	// 0.2.1-rc.5 made AgentLoop.create() async (it publishes through
-	// setupAndPublish), so the probe must await it before reading agent.ctx.
-	const agent = await root.agentLoop.create("contract-probe", {
-		provider: "contract",
-		model: "probe-1"
-	}, { cwd: process.cwd() });
+	// 0.4.0: agent factories expose only AgentFactory.start(); creation goes
+	// through ctx.agents.create() and returns an AgentHandle owned by the caller.
+	const handle = await root.agents.create({
+		sessionId: "contract-probe",
+		agentOptions: {
+			provider: "contract",
+			model: "probe-1"
+		},
+		meta: { cwd: process.cwd() }
+	});
+	const agent = handle.agent;
 	assert(scopeOf(agent.ctx) === agent, "the deployment's scopeOf reads the fork-created agent scope key (no dual module instance)");
 	// 0.2.1-rc.5 no longer exposes `ctx.agent` as a plain property (reading it
 	// throws "cannot get property \"agent\" without inject"). The supported way

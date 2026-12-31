@@ -11,8 +11,8 @@
 
 </div>
 
-> **兼容版本**：本版面向 `dsh@0.3.0-rc.2`（bundle 内含的 agent-loop fork 已对齐该版本）。
-> 装在其他 dsh 版本上会在启动时因模块导出不匹配而**静默失效**（agent 会话起不来但不报错），
+> **兼容版本**：本版面向 `dsh@0.4.0-rc.2`（bundle 内含的 agent-loop fork 已对齐该版本，并在 `package.json` 的 `engines.dsh` 中声明了 `^0.4.0-rc.2`）。
+> 装在不兼容的 dsh 版本上时，bundle 的 host 半部分会因工厂契约不匹配而无法启动会话（0.3.x 的 `ctx.agentLoop.create()` 已移除，且要求旧的 `AgentFactory.createAgent/resume/createFromData`）；
 > 请确认 `dsh --version` 后再安装。
 
 一次安装，永久可用：点击发送按钮旁边的 **⏸ 暂停**，等当前这一轮优雅收尾（回答写完、所有工具跑完）后，把会话完整落盘——随时关闭、重启 DSH 都行，回来点 **▶ 继续** 即可从暂停点接着跑，就像从来没停过。**不改动任何 DSH 代码**，整个功能就是一个即装即用的 profile bundle。

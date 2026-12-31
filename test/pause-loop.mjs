@@ -207,7 +207,7 @@ async function scenarioA() {
 	const toolStarted = Promise.withResolvers();
 	const composition = await composeRoot({ 1: toolCallScript({ delayMs: 600 }) }, toolStarted);
 	const { root, state } = composition;
-	const agent = await root.agentLoop.create("pause-test-a", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-a", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise; // the slow tool is now running
 	const pausePromise = agent.pause();
@@ -239,7 +239,7 @@ async function scenarioB() {
 	const toolStarted = Promise.withResolvers();
 	const composition = await composeRoot({ 1: slowToolCallScript({ delayMs: 400 }, 150) }, toolStarted);
 	const { root, state } = composition;
-	const agent = await root.agentLoop.create("pause-test-b", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-b", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "stream" }], source: { kind: "user" } }));
 	await sleep(180); // the argument stream is in flight
 	const outcome = await agent.pause();
@@ -264,7 +264,7 @@ async function scenarioC() {
 	// reopen exactly the durable log the first one paused.
 	const storageRoot = mkdtempSync(join(tmpdir(), "pause-test-c-"));
 	const first = await composeRoot({ 1: toolCallScript({ delayMs: 200 }) }, toolStarted, [], storageRoot);
-	const firstAgent = await first.root.agentLoop.create("pause-test-c", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const firstAgent = (await first.root.agents.create({ sessionId: "pause-test-c", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	firstAgent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise;
 	const outcome = await firstAgent.pause();
@@ -276,7 +276,7 @@ async function scenarioC() {
 
 	// A fresh process composition resumes the same durable session.
 	const second = await composeRoot({ 1: textScript("restart-continuation") }, Promise.withResolvers(), [], storageRoot);
-	const published = await second.root.agentLoop.resume(second.root, {
+	const published = await second.root.agents.resume({
 		resumeSessionId: "pause-test-c",
 		agentOptions: { provider: "scripted", model: "scripted-1" }
 	});
@@ -313,7 +313,7 @@ async function scenarioD() {
 		2: toolCallScript({ delayMs: 100 })
 	}, toolStarted);
 	const { root } = composition;
-	const agent = await root.agentLoop.create("pause-test-d", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-d", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "plain" }], source: { kind: "user" } }));
 	await sleep(150); // mid-stream
 	const pausePromise = agent.pause();
@@ -375,7 +375,7 @@ async function scenarioE() {
 		if (Date.now() > glueDeadline) throw new Error(`glue composition stalled at fiber states ${extra.map((fiber) => fiber.state).join(",")}`);
 		await sleep(5);
 	}
-	const agent = await root.agentLoop.create("pause-test-e", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-e", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	const signal = new AbortController().signal;
 	// The plugin's inject-based registrations settle asynchronously after its
 	// fiber is ready; wait until the command resolves.
@@ -418,7 +418,7 @@ async function scenarioF() {
 		2: toolCallScript({ delayMs: 100 })
 	}, toolStarted);
 	const { root } = composition;
-	const agent = await root.agentLoop.create("pause-test-f", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-f", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise; // tool running
 	const pausePromise = agent.pause();
@@ -443,7 +443,7 @@ async function scenarioG() {
 	const toolStarted = Promise.withResolvers();
 	const composition = await composeRoot({ 1: toolCallScript({ delayMs: 300 }) }, toolStarted);
 	const { root, state } = composition;
-	const agent = await root.agentLoop.create("pause-test-g", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-g", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise;
 	await agent.pause();
@@ -465,7 +465,7 @@ async function scenarioH() {
 	const toolStarted = Promise.withResolvers();
 	const composition = await composeRoot({ 1: toolCallScript({ delayMs: 300 }) }, toolStarted);
 	const { root } = composition;
-	const agent = await root.agentLoop.create("pause-test-h", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-h", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
 	await toolStarted.promise; // tool running
 	const pausePromise = agent.pause();
@@ -488,7 +488,7 @@ async function scenarioI() {
 	const toolStarted = Promise.withResolvers();
 	const composition = await composeRoot({ 1: toolCallScript({ delayMs: 150 }) }, toolStarted);
 	const { root } = composition;
-	const agent = await root.agentLoop.create("pause-test-i", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-i", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	const pausePromise = agent.pause(); // idle: arms the latch
 	assert(agent.status === "idle", "arming while idle keeps the agent idle");
 	agent.followup(createUserMessage({ content: [{ type: "text", text: "go" }], source: { kind: "user" } }));
@@ -520,7 +520,7 @@ async function scenarioJ() {
 		if (Date.now() > glueDeadline) throw new Error("glue composition stalled");
 		await sleep(5);
 	}
-	const agent = await root.agentLoop.create("pause-test-j", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const agent = (await root.agents.create({ sessionId: "pause-test-j", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	const signal = new AbortController().signal;
 	for (;;) {
 		if (await root.commands.execute(agent, "/resume", [], signal) !== void 0) break;
@@ -560,9 +560,73 @@ async function scenarioJ() {
 	assert(agent.status === "idle" || agent.status === "running", "agent is in a valid phase after resume");
 
 	// A pause with no goal at all must not invent one.
-	const plain = await root.agentLoop.create("pause-test-j-plain", { provider: "scripted", model: "scripted-1" }, { cwd: CWD });
+	const plain = (await root.agents.create({ sessionId: "pause-test-j-plain", agentOptions: { provider: "scripted", model: "scripted-1" }, meta: { cwd: CWD } })).agent;
 	await root.commands.execute(plain, "/pause-cancel", [], signal);
 	assert(root.goals.get(plain) === void 0, "pausing an agent without a goal creates no goal");
+	await teardown(composition);
+}
+
+async function scenarioK() {
+	console.log("\n[K] 0.4.0 wake() while paused is inert; disposal settles a pending latch");
+	const toolStarted = Promise.withResolvers();
+	const composition = await composeRoot(
+		{ 1: toolCallScript({ delayMs: 200 }), 2: textScript("resumed-after-wake") },
+		toolStarted
+	);
+	const { root, state } = composition;
+	const handle = await root.agents.create({
+		sessionId: "pause-test-k",
+		agentOptions: { provider: "scripted", model: "scripted-1" },
+		meta: { cwd: CWD }
+	});
+	const agent = handle.agent;
+	agent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
+	await toolStarted.promise;
+	const outcome = await agent.pause();
+	assert(outcome.paused === true, "pause settles before the wake probe");
+	// 0.4.0 Session Controller's resumeQueue calls agent.wake() on queued work.
+	// A paused phase owns no abort controller, so wake() must not touch
+	// phase.abort and must leave the queue parked for resume().
+	agent.followup(createUserMessage({ content: [{ type: "text", text: "queued-while-paused" }], source: { kind: "user" } }));
+	let wakeError;
+	try {
+		agent.wake();
+	} catch (error) {
+		wakeError = error;
+	}
+	assert(wakeError === void 0, `wake() while paused does not throw${wakeError === void 0 ? "" : ` — ${String(wakeError)}`}`);
+	assert(agent.paused === true, "wake() while paused keeps the agent parked");
+	await sleep(150);
+	assert(state.requests.length === 1, "wake() while paused starts no model call");
+	assert(agent.inbox.nextTurn.length === 1, "wake() while paused keeps the queued prompt in the inbox");
+	agent.resume();
+	await agent.whenIdle();
+	assert(state.requests.length === 2, "resume() after wake() still runs the continuation");
+	const resumed = state.requests[1].messages;
+	assert(resumed.some((m) => m.content?.some((b) => b.type === "text" && b.text === "queued-while-paused")), "the wake-interrupted queue is claimed by resume()");
+
+	// 0.4.0's factory teardown goes through initializeAgent's cancel(disposed).
+	// A still-armed pause latch must be settled on disposal instead of hanging.
+	const toolStarted2 = Promise.withResolvers();
+	const second = await composeRoot({ 1: toolCallScript({ delayMs: 150 }) }, toolStarted2);
+	const secondHandle = await second.root.agents.create({
+		sessionId: "pause-test-k-dispose",
+		agentOptions: { provider: "scripted", model: "scripted-1" },
+		meta: { cwd: CWD }
+	});
+	const secondAgent = secondHandle.agent;
+	secondAgent.followup(createUserMessage({ content: [{ type: "text", text: "start" }], source: { kind: "user" } }));
+	await toolStarted2.promise;
+	const pendingPause = secondAgent.pause();
+	// Dispose without waiting for the drain to reach a pause boundary.
+	await secondHandle.dispose();
+	const settled = await Promise.race([
+		pendingPause,
+		sleep(1500).then(() => "TIMEOUT")
+	]);
+	assert(settled !== "TIMEOUT", "dispose() settles an armed pause promise");
+	assert(settled?.paused === false && settled?.cancelled === true, "disposal settles the latch as {paused:false, cancelled:true}");
+	await teardown(second);
 	await teardown(composition);
 }
 
@@ -570,7 +634,7 @@ for (const [name, scenario] of [
 	["A", scenarioA], ["B", scenarioB], ["C", scenarioC],
 	["D", scenarioD], ["E", scenarioE], ["F", scenarioF],
 	["G", scenarioG], ["H", scenarioH], ["I", scenarioI],
-	["J", scenarioJ]
+	["J", scenarioJ], ["K", scenarioK]
 ]) {
 	try {
 		await guard(name, scenario)();
